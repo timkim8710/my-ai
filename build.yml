@@ -1,0 +1,36 @@
+name: Build Jarvis
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Unpack project
+        run: unzip -o jarvis.zip
+      - name: Fetch speech engine and models
+        run: |
+          set -e
+          V=2.0.4
+          R=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          M=jarvis/app/src/main
+          mkdir -p $M/assets $M/jniLibs dl
+          git clone --depth 1 --branch v$V https://github.com/k2-fsa/sherpa-onnx.git dl/src
+          cp -r dl/src/sherpa-onnx/java-api/src/main/java/com/k2fsa $M/java/com/
+          curl -fL $R/v$V/sherpa-onnx-v$V-android.tar.bz2 | tar xj -C dl
+          for abi in arm64-v8a armeabi-v7a; do cp -r "$(find dl -type d -path "*jniLibs/$abi" | head -1)" $M/jniLibs/; done
+          curl -fL $R/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx -o $M/assets/speaker.onnx
+          curl -fL $R/asr-models/sherpa-onnx-whisper-tiny.en.tar.bz2 | tar xj -C dl
+          W=dl/sherpa-onnx-whisper-tiny.en
+          cp $W/tiny.en-encoder.int8.onnx $M/assets/encoder.onnx
+          cp $W/tiny.en-decoder.int8.onnx $M/assets/decoder.onnx
+          cp $W/tiny.en-tokens.txt $M/assets/tokens.txt
+      - name: Build
+        run: gradle -p jarvis assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-apk
+          path: jarvis/app/build/outputs/apk/debug/app-debug.apk
